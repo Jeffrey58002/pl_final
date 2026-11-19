@@ -1,0 +1,16 @@
+{
+  "argv": [
+    "nvcc",
+    "-std=c++17",
+    "-O3",
+    "-arch=sm_120",
+    "-lineinfo",
+    "-Xptxas=-v,-warn-spills",
+    "evidence/wave1_20261031_v2_frozen/source/src/wave1.cu",
+    "-o",
+    "artifacts/wave1_20261031_v2_build/wave1"
+  ],
+  "returncode": 0,
+  "stderr": "ptxas info    : 0 bytes gmem\nptxas info    : Compiling entry function '_Z6core_DPjPyS0_' for 'sm_120'\nptxas info    : Function properties for _Z6core_DPjPyS0_\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 14 registers, used 0 barriers\nptxas info    : Compile time = 6.140 ms\nptxas info    : Compiling entry function '_Z6core_CPjPyS0_' for 'sm_120'\nptxas info    : Function properties for _Z6core_CPjPyS0_\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 12 registers, used 0 barriers\nptxas info    : Compile time = 0.973 ms\nptxas info    : Compiling entry function '_Z6core_BPjPy' for 'sm_120'\nptxas info    : Function properties for _Z6core_BPjPy\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 8 registers, used 0 barriers\nptxas info    : Compile time = 0.837 ms\nptxas info    : Compiling entry function '_Z6core_APjPy' for 'sm_120'\nptxas info    : Function properties for _Z6core_APjPy\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 8 registers, used 0 barriers\nptxas info    : Compile time = 0.735 ms\nptxas info    : Compiling entry function '_Z7preparePjS_' for 'sm_120'\nptxas info    : Function properties for _Z7preparePjS_\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 20 registers, used 0 barriers\nptxas info    : Compile time = 3.331 ms\n",
+  "stdout": ""
+}
