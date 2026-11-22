@@ -1,0 +1,7 @@
+// Adapted from wave1.cu core_A; instruction fragment only.
+// Original source commit: bfbafe0e7c1a1f6691d77f9d027ae2f5ae1f5f60
+// %rd1 = target address; %r2 = incoming NEW value; %r1 = load result.
+st.global.cg.u32 [%rd1], %r2;
+membar.gl;
+membar.gl;
+ld.global.cg.u32 %r1, [%rd1];

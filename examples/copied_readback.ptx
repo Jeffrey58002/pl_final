@@ -1,0 +1,6 @@
+// Demonstrates the boundary of overwrite tracking.
+discard.global.L2 [%rd1], 128;
+membar.gl;
+ld.global.cg.u32 %r2, [%rd1];
+st.global.cg.u32 [%rd1+4], %r2;
+ld.global.cg.u32 %r3, [%rd1+4];

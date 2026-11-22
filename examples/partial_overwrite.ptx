@@ -1,0 +1,6 @@
+// Discard 128 bytes, overwrite 4, then read 8.
+discard.global.L2 [%rd1], 128;
+membar.gl;
+st.global.cg.u32 [%rd1], %r2;
+membar.gl;
+ld.global.cg.u64 %rd2, [%rd1];

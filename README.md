@@ -1,0 +1,130 @@
+# PTX Discard Read Checker
+
+A small static checker for reads from memory that has been discarded
+and not subsequently overwritten.
+
+This is a Principles of Programming Languages course project built
+partly on prior GPU discard research.
+
+## Requirements
+
+- Python 3
+- Python standard library only
+
+The checker and its tests do not require a GPU or CUDA installation.
+
+## Usage
+
+Run from the repository root:
+
+```bash
+python3 check_ptx.py examples/research_A.ptx
+python3 check_ptx.py examples/research_B.ptx
+python3 check_ptx.py examples/partial_overwrite.ptx
+```
+
+Exit codes:
+
+- 0: analysis completed with no discard-related warnings.
+- 1: analysis completed with one or more warnings.
+- 2: analysis could not be completed, such as an unsupported input,
+  a missing file, or an input with no supported memory operations.
+
+## Supported Input
+
+The current input is a restricted PTX instruction fragment,
+not a complete PTX module.
+
+The parser accepts:
+
+- One instruction per line.
+- Blank lines and `//` comments.
+- `discard.global.L2` covering the entire 128-byte target.
+- `st.global.cg.u32` and `st.global.cg.u64`.
+- `ld.global.cg.u32` and `ld.global.cg.u64`.
+- `membar.gl`.
+- Addresses written as `[%rd1]` or `[%rd1 + N]`,
+  where N is a nonnegative decimal constant.
+
+The target base register `%rd1` is reserved and cannot be overwritten
+by a load. Data registers use the parser's `%rN` convention for
+32-bit accesses and `%rdN` convention for 64-bit accesses.
+
+Accesses must stay within the target and satisfy the parser's
+offset-alignment checks.
+
+## Analysis Model
+
+The checker assumes:
+
+- One 128-byte target with an appropriately aligned base address.
+- A single thread.
+- Accesses appropriately ordered according to the modeled sequence.
+- No concurrent interference.
+
+The checker does not verify these execution assumptions.
+
+For each byte, the analysis tracks the most recent discard that
+has not been followed by an overwrite:
+
+- discard marks bytes;
+- store removes marks from overwritten bytes;
+- load reports any marked bytes it reads.
+
+Warnings identify the load line, affected byte offsets,
+and related discard lines.
+
+## Interpretation and Limitations
+
+A warning identifies a read-after-discard pattern.
+Research code may intentionally contain this pattern.
+
+No warning means that this specific pattern was not found
+under the supported model. It is not a general correctness result.
+
+The current checker does not track register values or the propagation
+of data obtained by a flagged load. Every supported store clears
+the marks on its destination bytes, regardless of the source value.
+
+The `examples/copied_readback.ptx` example demonstrates this boundary:
+the first load is flagged, while a later load from a location overwritten
+with that value is not separately flagged.
+
+Branches, loops, arbitrary pointer calculations, multiple targets,
+and general PTX modules are not supported. Unsupported or malformed
+instructions are rejected.
+
+## Tests
+
+```bash
+python3 -m unittest -v test_checker_core test_ptx_parser test_cli
+```
+
+Tests cover the analysis core, PTX parsing, source-line mapping,
+CLI diagnostics, and exit codes.
+
+## Prior Research
+
+Original repository:
+https://github.com/Jeffrey58002/gpu-discard-experiment
+
+Referenced source commit:
+bfbafe0e7c1a1f6691d77f9d027ae2f5ae1f5f60
+
+Selected original materials are preserved in
+`references/gpu-discard-experiment/`.
+
+The `research_A.ptx` and `research_B.ptx` examples are manually adapted
+instruction fragments from the original CUDA inline PTX.
+They are not compiler-generated PTX modules.
+
+Historical SASS belongs to the original build, rather than these
+adapted fragments.
+
+## AI Assistance
+
+Implementation and tests were developed with generative AI assistance
+and reviewed through step-by-step explanation and local execution.
+
+The final report will document the models used, their contributions,
+and issues identified during review.

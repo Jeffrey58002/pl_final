@@ -1,0 +1,4 @@
+// Store and load without discard.
+st.global.cg.u32 [%rd1], %r2;
+membar.gl;
+ld.global.cg.u32 %r1, [%rd1];
