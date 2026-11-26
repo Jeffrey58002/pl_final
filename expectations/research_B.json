@@ -1,0 +1,11 @@
+{
+  "case": "research_B",
+  "expected_status": "warning",
+  "expected_warnings": [
+    {
+      "load_line": 8,
+      "affected_bytes": [0, 1, 2, 3],
+      "discard_lines": [6]
+    }
+  ]
+}

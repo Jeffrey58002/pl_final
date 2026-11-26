@@ -1,0 +1,5 @@
+{
+  "case": "research_A",
+  "expected_status": "no_warning",
+  "expected_warnings": []
+}
