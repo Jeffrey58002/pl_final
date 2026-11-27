@@ -1,0 +1,19 @@
+{
+  "repository": "https://github.com/Jeffrey58002/gpu-discard-experiment",
+  "commit": "bfbafe0e7c1a1f6691d77f9d027ae2f5ae1f5f60",
+  "batch": "wave1-replacement-20261101-r1",
+  "files": {
+    "process_1.csv": {
+      "original_path": "runs/wave1_replacement_20261101_r1/process_1/raw.csv",
+      "sha256": "7f053d68a9436570be69c765e994952c6a6ad007765500ba5542152cb7e92a1c"
+    },
+    "process_2.csv": {
+      "original_path": "runs/wave1_replacement_20261101_r1/process_2/raw.csv",
+      "sha256": "12edde879f84e0ae57e1736b211862d12edff7441b046dc81f84bfde0a4c4f1a"
+    },
+    "SOURCE_REPORT.md": {
+      "original_path": "reports/WAVE1_REPLACEMENT_REPORT_zh-TW.md",
+      "sha256": "f5b9fc1379733c7ba23c26f80a9b94bd055fd096bdff3ddb1f6cf82066dc32d2"
+    }
+  }
+}

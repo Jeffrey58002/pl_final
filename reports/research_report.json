@@ -1,0 +1,441 @@
+{
+  "schema_version": 1,
+  "source": {
+    "repository": "https://github.com/Jeffrey58002/gpu-discard-experiment",
+    "commit": "bfbafe0e7c1a1f6691d77f9d027ae2f5ae1f5f60",
+    "batch": "wave1-replacement-20261101-r1",
+    "files": {
+      "process_1.csv": {
+        "original_path": "runs/wave1_replacement_20261101_r1/process_1/raw.csv",
+        "sha256": "7f053d68a9436570be69c765e994952c6a6ad007765500ba5542152cb7e92a1c"
+      },
+      "process_2.csv": {
+        "original_path": "runs/wave1_replacement_20261101_r1/process_2/raw.csv",
+        "sha256": "12edde879f84e0ae57e1736b211862d12edff7441b046dc81f84bfde0a4c4f1a"
+      },
+      "SOURCE_REPORT.md": {
+        "original_path": "reports/WAVE1_REPLACEMENT_REPORT_zh-TW.md",
+        "sha256": "f5b9fc1379733c7ba23c26f80a9b94bd055fd096bdff3ddb1f6cf82066dc32d2"
+      }
+    }
+  },
+  "linkage": {
+    "type": "manual_case_mapping",
+    "condition_to_case": {
+      "A": "research_A",
+      "B": "research_B"
+    },
+    "description": "Current PTX fragments are manually adapted from historical core_A/core_B. CSV observations belong to the historical build, not a new execution of the current fragments."
+  },
+  "static_analysis": {
+    "research_A": {
+      "fragment_sha256": "bb4112d8c27d88ab1fbfabd7c749ede69a4e9afa9b4ccb7885420cc6d1ef6d59",
+      "expectation_sha256": "13349ebe33181a3e34c83b035678547cc3d34e6c3e9ff0924da2e66b2be5befe",
+      "comparison_report": {
+        "schema_version": 1,
+        "case": "research_A",
+        "input_file": "/home/jeff/Documents/pl_final/examples/research_A.ptx",
+        "expectation_file": "/home/jeff/Documents/pl_final/expectations/research_A.json",
+        "comparison": "match",
+        "expected": {
+          "status": "no_warning",
+          "warnings": []
+        },
+        "actual": {
+          "schema_version": 1,
+          "file": "/home/jeff/Documents/pl_final/examples/research_A.ptx",
+          "status": "no_warning",
+          "warnings": [],
+          "error": null
+        },
+        "differences": [],
+        "error": null
+      }
+    },
+    "research_B": {
+      "fragment_sha256": "d51df38d968bdb21731934e74b783b8683f1f8406d818699cc3b41517f4aed53",
+      "expectation_sha256": "c1909bfc212ff5df17086cd3d4fade8edff3f2595f1cba188ad247d8ebd314aa",
+      "comparison_report": {
+        "schema_version": 1,
+        "case": "research_B",
+        "input_file": "/home/jeff/Documents/pl_final/examples/research_B.ptx",
+        "expectation_file": "/home/jeff/Documents/pl_final/expectations/research_B.json",
+        "comparison": "match",
+        "expected": {
+          "status": "warning",
+          "warnings": [
+            {
+              "load_line": 8,
+              "affected_bytes": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "discard_lines": [
+                6
+              ]
+            }
+          ]
+        },
+        "actual": {
+          "schema_version": 1,
+          "file": "/home/jeff/Documents/pl_final/examples/research_B.ptx",
+          "status": "warning",
+          "warnings": [
+            {
+              "load_line": 8,
+              "affected_bytes": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "discard_lines": [
+                6
+              ]
+            }
+          ],
+          "error": null
+        },
+        "differences": [],
+        "error": null
+      }
+    }
+  },
+  "observations": {
+    "process_1": {
+      "csv_file": "data/wave1_replacement/process_1.csv",
+      "csv_sha256": "7f053d68a9436570be69c765e994952c6a6ad007765500ba5542152cb7e92a1c",
+      "total_csv_rows": 256,
+      "unlinked_conditions": {
+        "C": 64,
+        "D": 64
+      },
+      "cases": {
+        "research_A": {
+          "condition": "A",
+          "trials": 64,
+          "new_value": "deadbeef",
+          "new_count": 64,
+          "non_new_count": 0,
+          "raw_histogram": {
+            "deadbeef": 64
+          },
+          "non_new_trials": []
+        },
+        "research_B": {
+          "condition": "B",
+          "trials": 64,
+          "new_value": "deadbeef",
+          "new_count": 62,
+          "non_new_count": 2,
+          "raw_histogram": {
+            "00000000": 2,
+            "deadbeef": 62
+          },
+          "non_new_trials": [
+            {
+              "trial": 0,
+              "raw": "00000000"
+            },
+            {
+              "trial": 6,
+              "raw": "00000000"
+            }
+          ]
+        }
+      }
+    },
+    "process_2": {
+      "csv_file": "data/wave1_replacement/process_2.csv",
+      "csv_sha256": "12edde879f84e0ae57e1736b211862d12edff7441b046dc81f84bfde0a4c4f1a",
+      "total_csv_rows": 256,
+      "unlinked_conditions": {
+        "C": 64,
+        "D": 64
+      },
+      "cases": {
+        "research_A": {
+          "condition": "A",
+          "trials": 64,
+          "new_value": "deadbeef",
+          "new_count": 64,
+          "non_new_count": 0,
+          "raw_histogram": {
+            "deadbeef": 64
+          },
+          "non_new_trials": []
+        },
+        "research_B": {
+          "condition": "B",
+          "trials": 64,
+          "new_value": "deadbeef",
+          "new_count": 0,
+          "non_new_count": 64,
+          "raw_histogram": {
+            "00000000": 64
+          },
+          "non_new_trials": [
+            {
+              "trial": 3,
+              "raw": "00000000"
+            },
+            {
+              "trial": 6,
+              "raw": "00000000"
+            },
+            {
+              "trial": 10,
+              "raw": "00000000"
+            },
+            {
+              "trial": 13,
+              "raw": "00000000"
+            },
+            {
+              "trial": 16,
+              "raw": "00000000"
+            },
+            {
+              "trial": 23,
+              "raw": "00000000"
+            },
+            {
+              "trial": 27,
+              "raw": "00000000"
+            },
+            {
+              "trial": 29,
+              "raw": "00000000"
+            },
+            {
+              "trial": 34,
+              "raw": "00000000"
+            },
+            {
+              "trial": 39,
+              "raw": "00000000"
+            },
+            {
+              "trial": 41,
+              "raw": "00000000"
+            },
+            {
+              "trial": 45,
+              "raw": "00000000"
+            },
+            {
+              "trial": 50,
+              "raw": "00000000"
+            },
+            {
+              "trial": 52,
+              "raw": "00000000"
+            },
+            {
+              "trial": 56,
+              "raw": "00000000"
+            },
+            {
+              "trial": 60,
+              "raw": "00000000"
+            },
+            {
+              "trial": 64,
+              "raw": "00000000"
+            },
+            {
+              "trial": 71,
+              "raw": "00000000"
+            },
+            {
+              "trial": 72,
+              "raw": "00000000"
+            },
+            {
+              "trial": 76,
+              "raw": "00000000"
+            },
+            {
+              "trial": 82,
+              "raw": "00000000"
+            },
+            {
+              "trial": 84,
+              "raw": "00000000"
+            },
+            {
+              "trial": 89,
+              "raw": "00000000"
+            },
+            {
+              "trial": 93,
+              "raw": "00000000"
+            },
+            {
+              "trial": 98,
+              "raw": "00000000"
+            },
+            {
+              "trial": 101,
+              "raw": "00000000"
+            },
+            {
+              "trial": 107,
+              "raw": "00000000"
+            },
+            {
+              "trial": 110,
+              "raw": "00000000"
+            },
+            {
+              "trial": 113,
+              "raw": "00000000"
+            },
+            {
+              "trial": 118,
+              "raw": "00000000"
+            },
+            {
+              "trial": 120,
+              "raw": "00000000"
+            },
+            {
+              "trial": 124,
+              "raw": "00000000"
+            },
+            {
+              "trial": 131,
+              "raw": "00000000"
+            },
+            {
+              "trial": 134,
+              "raw": "00000000"
+            },
+            {
+              "trial": 139,
+              "raw": "00000000"
+            },
+            {
+              "trial": 142,
+              "raw": "00000000"
+            },
+            {
+              "trial": 146,
+              "raw": "00000000"
+            },
+            {
+              "trial": 149,
+              "raw": "00000000"
+            },
+            {
+              "trial": 155,
+              "raw": "00000000"
+            },
+            {
+              "trial": 159,
+              "raw": "00000000"
+            },
+            {
+              "trial": 161,
+              "raw": "00000000"
+            },
+            {
+              "trial": 164,
+              "raw": "00000000"
+            },
+            {
+              "trial": 171,
+              "raw": "00000000"
+            },
+            {
+              "trial": 175,
+              "raw": "00000000"
+            },
+            {
+              "trial": 176,
+              "raw": "00000000"
+            },
+            {
+              "trial": 180,
+              "raw": "00000000"
+            },
+            {
+              "trial": 184,
+              "raw": "00000000"
+            },
+            {
+              "trial": 190,
+              "raw": "00000000"
+            },
+            {
+              "trial": 192,
+              "raw": "00000000"
+            },
+            {
+              "trial": 196,
+              "raw": "00000000"
+            },
+            {
+              "trial": 201,
+              "raw": "00000000"
+            },
+            {
+              "trial": 206,
+              "raw": "00000000"
+            },
+            {
+              "trial": 211,
+              "raw": "00000000"
+            },
+            {
+              "trial": 212,
+              "raw": "00000000"
+            },
+            {
+              "trial": 217,
+              "raw": "00000000"
+            },
+            {
+              "trial": 220,
+              "raw": "00000000"
+            },
+            {
+              "trial": 225,
+              "raw": "00000000"
+            },
+            {
+              "trial": 231,
+              "raw": "00000000"
+            },
+            {
+              "trial": 232,
+              "raw": "00000000"
+            },
+            {
+              "trial": 238,
+              "raw": "00000000"
+            },
+            {
+              "trial": 241,
+              "raw": "00000000"
+            },
+            {
+              "trial": 245,
+              "raw": "00000000"
+            },
+            {
+              "trial": 250,
+              "raw": "00000000"
+            },
+            {
+              "trial": 252,
+              "raw": "00000000"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
