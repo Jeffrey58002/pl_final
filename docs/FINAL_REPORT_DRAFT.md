@@ -3,68 +3,73 @@
 
 ## 1. Project Overview
 
-This project implements a small static checker for a specific
-memory-access pattern: reading bytes after they have been discarded
-without subsequently overwriting them.
+This project implements a small static checker for a specific memory-access pattern: reading bytes after they have been discarded without subsequently overwriting them.
 
-The checker accepts restricted PTX instruction fragments and reports
-the load location, affected byte offsets, and associated discard
-locations. It is implemented in Python using only the standard library
-and does not require a GPU to run.
+The checker accepts restricted PTX instruction fragments and reports the load location, affected byte offsets, and associated discard locations. It is implemented in Python using only the standard library and does not require a GPU to run.
 
-The project connects prior GPU discard experiments with programming
-language concepts through parsing, an intermediate representation,
-abstract analysis states, and instruction transfer rules.
+The project connects prior GPU discard experiments with programming language concepts through parsing, an intermediate representation, abstract analysis states, and instruction transfer rules.
+
+The tool also compares analysis results with user-defined expectations.
+
+This is useful for some research programs (such as mine) that intentionally contain a read-after-discard pattern, this can help flag anomolies: a warning may be expected, while a missing or changed warning may indicate an unintended change to the experiment.
+
+The project also connects these checks with historical experiment data and automatically generates both a JSON report and a readable summary.
 
 ## 2. Motivation and Research Connection
 
-My prior GPU research includes kernels that intentionally perform
-a store, a discard, and a subsequent load. These kernels provide
-concrete examples for developing a source-level checker.
+My prior GPU research includes kernels that intentionally perform a **store**, a **discard**, and a subsequent **load**. These kernels provide concrete examples for developing a source-level checker.
 
-In this course project, I asks a narrower question than the hardware research:
+In this course project, I asks a narrower question:
 
-Can a static analysis identify which bytes a load reads after a
-discard, when those bytes have not been overwritten in between?
+##### Can a static analysis identify which bytes a load reads after a discard, when those bytes have not been overwritten in between?
 
 The checker answers this question under a restricted sequential model.
 
-Prior research provides the CUDA source and historical SASS evidence.
-The new course-project work consists of the checker, parser,
-command-line interface, analysis specification, tests, and example
-evaluation.
+Prior research provides:
+- the CUDA source
+- the historical SASS evidence.
+> SASS is the low-level, hardware-specific instruction code that an NVIDIA GPU actually executes after PTX is compiled.
 
-## 3. Supported Language and Assumptions
+The new course-project work consists of the checker, parser, command-line interface, analysis specification, tests, and example evaluation.
 
-The input language consists of straight-line PTX instruction fragments,
-with one instruction per line.
+## 3. What is `discard`, and what does it do?
 
-Supported operations include:
+The PTX `discard` instruction lets a program drop a selected 128-byte block in the GPU’s L2 cache without writing it back to memory first. As a result, reading that region before writing new data to it may produce values that are not stable or normally predictable. This command allows the developer to discard data that they are certain is no longer needed, thereby saving the time and bandwidth that would otherwise be spent writing it back to memory.
 
-- discard.global.L2 over the entire 128-byte target.
-- st.global.cg.u32 and st.global.cg.u64.
-- ld.global.cg.u32 and ld.global.cg.u64.
-- membar.gl.
-- Blank lines and line comments.
+This behavior makes discard interesting for my GPU weird-machine research. A weird machine uses unintended or unusual system behavior as a possible computational mechanism. My research investigates whether the effects produced by discard can be made reproducible and controlled well enough to represent or transform computational state.
 
-Addresses use a fixed target register, %rd1, optionally followed by
-a nonnegative constant byte offset.
+The order of memory operations is therefore important. For example, storing a value, discarding the region, and then loading from it represents a different experimental pattern from storing a new value after the discard and before the load.
 
-The analysis assumes one appropriately aligned 128-byte target,
-one thread, appropriately ordered accesses, and no concurrent
-interference.
+In this course project, I try to create a checker tool that can be useful to aid me in future research work. It statically checks whether a program contains these important discard, overwrite, and read patterns. This helps verify that an experimental program still matches its intended design before its hardware results are interpreted.
 
-Branches, loops, arbitrary pointer computations, and complete PTX
-modules are outside the supported input language. Unsupported
-instructions will be rejected by the checker.
+## 4. Supported Language and Assumptions
 
-## 4. Implementation
+The checker analyzes small PTX instruction fragments that describe memory operations in a fixed execution order. In other words, the supported fragments contain no branches or loops, and each instruction is written on a separate line.
 
-The implementation has 3 main components.
+The analysis focuses on one selected 128-byte region of GPU memory, which is the memory range affected by one PTX discard instruction.
+
+The checker recognizes the following operations:
+
+| Operation | Meaning in this project |
+|---|---|
+| `discard.global.L2` | Discards the selected 128-byte region at the L2-cache level without first performing a normal write-back. |
+| `st.global.cg.u32` | Writes 4 bytes to GPU global memory. |
+| `st.global.cg.u64` | Writes 8 bytes to GPU global memory. |
+| `ld.global.cg.u32` | Reads 4 bytes from GPU global memory. |
+| `ld.global.cg.u64` | Reads 8 bytes from GPU global memory. |
+| `membar.gl` | Provides memory ordering for global-memory operations. |
+
+In these instruction names, `st` means store, `ld` means load, `u32` represents 4 bytes, and `u64` represents 8 bytes. The `cg` modifier indicates that the access uses the global cache level, primarily L2 rather than L1.
+
+Blank lines and comments are accepted and ignored.
+
+## 5. Implementation
+
+The implementation contains a core checker and supporting tools for expectation comparison and research reporting.
 
 ### Parser
 
-ptx_parser.py translates supported memory instructions into tuples:
+`ptx_parser.py` translates supported memory instructions into tuples:
 
     (operation, offset, size)
 
@@ -72,56 +77,68 @@ For example, an eight-byte load at offset zero becomes:
 
     ("load", 0, 8)
 
-The parser checks supported syntax, register conventions, bounds,
-and offset alignment. It also records the original source line
-for each operation.
+The parser checks supported syntax, register conventions, bounds, and offset alignment. It also records the original source line for each operation.
 
-membar.gl is accepted but does not produce a core operation because
-it does not change discard marks in the analysis.
+`membar.gl` is also accepted but does not produce a core operation because it does not change discard marks in the analysis.
 
 ### Analysis Core
 
-checker_core.py processes the operation sequence and maintains
-a dictionary mapping byte offsets to discard operation indices.
+`checker_core.py` processes the operation sequence and maintains a dictionary mapping byte offsets to discard operation indices.
 
-The dictionary records outstanding discard marks rather than
-concrete memory values.
+The dictionary does not store the actual memory values. It only records which bytes were discarded and have not yet been overwritten.
 
 ### Command-Line Interface
 
-check_ptx.py reads an input file and prints diagnostics.
+`check_ptx.py` reads an input file and prints diagnostics.
 
-Exit codes distinguish three outcomes:
+There are 3 types of exit code, each cooresponding to an error:
 
 - 0: analysis completed without discard-related warnings.
 - 1: analysis completed with warnings.
 - 2: analysis could not be completed.
 
-Diagnostics use original source lines rather than internal
-operation indices.
+When reporting a warning, the checker shows the instruction’s line number in the original PTX file, making it easier for the user to locate the relevant code.
 
-## 5. Analysis Rules
+### Structured Results and Expectation Comparison
 
-Let D map marked byte offsets to their most recent discard
-operation indices. Initially, D is empty.
+The command-line checker can output JSON so that other programs can read its results directly.
 
-For a memory access beginning at offset o with size n, define:
+Each case has a JSON file describing the warnings we expect. `check_case.py` compares the actual warnings with those expectations.`
+
+For each experiment case, the user provides an **expectation file** describing whether warnings should appear and, if so, their locations and affected bytes.
+
+`check_case.py` compares the analysis with this expectation. It reports whether they match, differ, or cannot be compared because analysis could not be completed.
+
+For example, case B intentionally reads after discard. Its warning therefore matches the experiment's expectation. If that warning disappears, the comparison reports a mismatch.
+
+### Linking Checks with Historical Observations
+
+`build_research_report.py` combines the case comparisons with two historical experiment CSV files. The program pairs historical cases A and B with their matching PTX examples.
+
+For each process and case, the report records the number of reads that returned the written value, the other observed values, and the trial IDs of those other results. It also records the original file version and file hashes, allowing the source data to be checked later.
+
+`render_research_report.py` converts the JSON report into a readable Markdown summary.
+
+These results come from older experiments. The short PTX examples represent the same A/B patterns, but they did not generate these historical results themselves.
+
+## 6. Analysis Rules
+
+`D` is the checker’s record of bytes that are currently marked as discarded. Initially, `D` is empty.
+
+For a memory access beginning at offset o with size n, we define:
 
     R(o, n) = {o, o + 1, ..., o + n - 1}
 
 The analysis applies the following rules.
 
-Discard:
-Mark every byte in the discarded range with the current operation
-index, replacing any previous marker.
+`Discard`:
+Mark every byte in the discarded range with the current operation index, replacing any previous marker.
 
-Store:
+`Store`:
 Remove markers for every byte in the written range.
 
-Load:
-Intersect the read range with the marked byte offsets.
-If the intersection is nonempty, report those bytes and their
-discard sources. Leave the state unchanged.
+`Load`:
+The checker looks for bytes that appear in both the load range and the list of currently marked bytes. If it finds any, it reports a warning. Leave the state unchanged.
 
 Memory barrier:
 Leave the discard-mark state unchanged.
@@ -137,33 +154,31 @@ bytes 4-7.
 
 ### Invariant
 
-After each processed prefix, a byte is marked if and only if
-it has been discarded within that prefix and has not been
-overwritten since its most recent discard.
+After processing any number of instructions, a byte remains marked exactly when it has been discarded and has not been overwritten since.
 
 The invariant holds initially because the state is empty.
-Discard establishes markers, store removes overwritten markers,
-and load preserves the state.
+Discard establishes markers, store removes overwritten markers, and load preserves the state.
 
-Consequently, the rules identify exactly the selected
-read-after-discard pattern within this operation model.
+Therefore, the checker warns about a load exactly when it reads at least one byte that is still marked as discarded.
 
-## 6. Research Case Study
+## 7. Research Case Study
 
-We adpopted 2 examples (core_A and core_B) in the prior
-GPU experiment.
+We use two examples from the earlier GPU experiment: `core_A` and `core_B`.
 
 Case A has the below sequence:
 
     store -> load
 
-It contains no discard and produces no warning.
+It contains **no discard** and produces no warning.
+
+---
 
 Case B has the below sequence:
 
     store -> discard -> load
 
-- The earlier store does not clear the later discard marker.
+- Because discard occurs after the store, the bytes are marked as discarded again before the load.
+
 - The checker reports the four-byte load at source line 8, with affected offsets [0, 1, 2, 3] and discard source line 6.
 
 - The original build's SASS review records CCTL.E.RML2 between the target store and load in core_B. No such instruction is
@@ -172,61 +187,156 @@ recorded for core_A.
 - The checker examples are manually adapted instruction fragments.
 - The historical SASS belongs to the original experiment build, not to a compilation of these adapted fragments.
 
-## 7. Evaluation
+### Confirmation in the Compiled GPU Code
 
-We tested whether the checker could distinguish three situations: a program that should receive a warning, a program that should not receive a warning, and an input the checker does not support.
+PTX instructions are translated into lower-level GPU instructions before execution. Therefore, I also inspected the compiled instructions from the original experiment to confirm that the discard operation was still present after compilation.
 
-The tests focused on what happens between discarding a memory region and reading it again. We checked whether writing new data to that region correctly removes the warning, and whether rewriting only part of it still produces a warning for the remaining bytes. We also checked repeated reads and repeated discards.
+In the original build, `core_B` contained the SASS instruction `CCTL.E.RML2` between its store and load. This is the compiled low-level instruction corresponding to the PTX discard operation. `core_A`, which did not use discard, did not contain this instruction.
 
-All 21 automated tests passed. These tests checked the analysis logic, the interpretation of input instructions, and the messages shown to the user.
+This check confirms that the compiled A and B kernels had the intended instruction difference.
 
-We also ran six examples to demonstrate the tool’s behavior:
+## 8. Evaluation
+
+We tested whether the checker could correctly handle 3 basic
+situations:
+
+1. A program that should produce a warning.
+2. A program that should not produce a warning.
+3. An input that the checker cannot analyze.
+
+The main question was what happens between a discard and a later load.
+
+- We tested whether writing new data after discard removes the warning.
+- We also tested whether rewriting only part of the data leaves a warning for the bytes that were not rewritten.
+
+### Automated Tests
+
+We ran several tests, these tests cover:
+
+- Parsing supported PTX instructions.
+- Tracking discarded and overwritten bytes.
+- Reporting warnings and source-line numbers.
+- Producing JSON output.
+- Comparing actual warnings with expected warnings.
+- Displaying comparison results in the final summary.
+
+### Example Programs
+
+We ran 6 example programs to demonstrate the checker’s behavior:
 
 | Example | What we tested | Result |
 |---|---|---|
-| No discard | Reading memory without a preceding discard | No warning, as expected |
-| Research case A | Writing a value and then reading it, without a discard | No warning, as expected |
-| Research case B | Writing a value, discarding the region, and then reading it without rewriting it | Warning, as expected |
-| Partial overwrite | Rewriting only part of the data before reading a larger region | Warning for the part that had not been rewritten |
-| Copying a read value | Reading discarded data, copying that value elsewhere, and reading the copy | The first read was flagged, the later read was not, showcasing that the checker does not track how values are copied |
-| Unsupported input | Providing a branch instruction, which is outside of the current scope | The checker reported that it could not analyze the input |
+| No discard | Reading memory without an earlier discard | No warning |
+| Research case A | Storing a value and then reading it without discard | No warning |
+| Research case B | Storing a value, discarding the region, and then reading it without another store | Warning |
+| Partial overwrite | Rewriting only part of the data before reading a larger range | Warning for the bytes that were not rewritten |
+| Copying a read value | Reading discarded data, storing the returned value elsewhere, and reading the new location | The first load produced a warning, but the later load did not |
+| Unsupported input | Providing a branch instruction that the checker does not support | The checker reported that it could not analyze the input |
+
+All 6 examples produced the expected results.
+
+The copied-value example also shows an important limitation. The checker tracks whether memory bytes were discarded or overwritten, but it does not follow the actual value after that value is copied to another location.
+
+### Historical Experiment Results
+
+We also connected the checker results with data from 2 of my earlier GPU experiment processes.
+
+Each historical dataset contains 256 trials across 4 conditions.
+This project uses conditions A and B, giving 128 A/B trials from each process and 256 linked trials in total. Conditions C and D remain in the original data but are not used in this report.
+
+The checker found that both PTX examples matched their expected
+patterns:
+
+- Case A had no read-after-discard warning.
+- Case B had the expected read-after-discard warning.
+
+The historical readback results were:
+
+| Process | Case | Returned NEW | Returned another value |
+|---|---|---:|---:|
+| 1 | A | 64 | 0 |
+| 1 | B | 62 | 2 |
+| 2 | A | 64 | 0 |
+| 2 | B | 0 | 64 |
+
+`NEW` is the value `deadbeef`, which was written by the historical experiment. In these A/B results, every value classified as non-NEW was `0`.
+
+The same B instruction pattern was connected with different results in the 2 processes. `Process 1` returned `NEW` in 62 of 64 B trials, while `process 2` returned zero in all 64 B trials.
+
+This difference showcases why the program check and the hardware results should be reported separately. The checker confirms that the intended instruction pattern is present, but it does not explain or predict the value returned by the GPU.
+
+The report keeps the trial numbers and source-file information so that unusual results can be examined later.
+
+These observations came from earlier GPU experiments. The PTX examples used by the checker were manually created to represent the same A and B instruction patterns. The historical results were not produced by new executions of these example files.
 
 
-All six examples behaved as expected. These results showcase that the checker handles the selected cases according to its design.
+### Historical Data Integration
+
+We also applied the reporting workflow to 2 existing GPU experiment datasets. Each dataset contains 256 trials across 4 conditions.
+This project links conditions A and B, covering 128 trials per process and 256 linked trials in total. Conditions C and D remain in the source files but are outside this linkage.
+
+Both PTX examples matched their configured expectations: A had no
+warning, while B had the expected **read-after-discard** warning.
+
+The generated report presents the historical observations separately
+for each process:
+
+| Process | Case | Returned NEW | Returned another value |
+|---|---|---:|---:|
+| 1 | A | 64 | 0 |
+| 1 | B | 62 | 2 |
+| 2 | A | 64 | 0 |
+| 2 | B | 0 | 64 |
+
+- NEW refers to the value written by the historical kernels,
+`deadbeef`. All non-NEW values in these A/B observations were zero.
+
+The table illustrates why program checks and experimental observations
+are reported separately. The same B instruction pattern is associated
+with different readback distributions in the two historical processes.
+
+The workflow automatically brings these results together and retains
+the relevant trial IDs. However, it does not determine the cause of the difference between processes.
 
 
-## 8. Limitations and Possible Extensions
+## 9. Limitations and Possible Extensions
 
-Currently, the checker tracks discard and overwrite history, not register values. Every supported store clears destination markers regardless of where the stored value came from.
+- The checker supports only a small part of PTX. It analyzes instructions that appear in a fixed order and does not currently support branches, loops, arbitrary addresses, or complete PTX programs.
 
-The `copied_readback` example demonstrates this distinction:
-the first load is flagged, but storing that value elsewhere clears
-the destination's marks, so a later load there is not separately
-flagged.
+- The checker records whether each byte was discarded and whether it was later overwritten. It does not record the actual value stored in that byte, and it does not follow values as they move between GPU registers or memory locations, which might be a helpful function to support in the future works.
+    
+    The `copied_readback` example demonstrates this limitation. The first load reads from discarded memory and produces a warning. The loaded value is then stored at another location. That store removes any discard mark at the new location, so a later load from the new location does not produce another warning. The checker does not remember that the stored value originally came from discarded memory.
 
-An empty initial state means that no outstanding discard is assumed
-at fragment entry. It does not establish that memory is initialized.
+- The connection between the PTX examples and the data is currently specified manually. The tool does not automatically extract these PTX fragments from a complete CUDA program.
 
-Possible extensions include tracking propagated values or supporting
-multiple known targets. Branches and loops would require additional
-control-flow analysis and rules for combining states.
+Possible future improvements include:
 
-## 9. Conclusion
+- Following values after they are copied.
+- Tracking more than one memory region.
+- Supporting more PTX instructions and address forms.
+- Extracting supported instruction fragments from larger programs.
+- Supporting branches and loops.
 
-The project implements a working static checker for a precisely
-defined read-after-discard pattern.
+## 10. Conclusion
 
-Byte-level tracking allows the checker to distinguish complete
-and partial overwrites. Source-line mapping makes its results
-traceable to the input fragment.
+This project implements a static checker for read-after-discard patterns in restricted PTX fragments. Its byte-level tracking
+distinguishes complete and partial overwrites and reports the relevant source locations.
 
-The implementation demonstrates how an explicit state-transfer rules can support a useful program analysis, hopefully to help developers get more controllable results when using a non-determinsitic output instruction such as **discard**.
+The expectation comparison makes the checker useful for experimental code: an intentional warning can be accepted, while a missing or
+changed warning can draw attention to an unintended change.
 
-## 10. AI Assistance
+The reporting workflow links these checks with historical readback data. It helps the user review program structure and observed behavior
+together, with source information and trial-level records.
 
-I use ChatGPT Astra 6 to help with general coding task, and to explain some fundamental knowledge related to GPUs and PTX language.
+The project demonstrates how explicit state-transfer rules can support a small program-analysis tool and a repeatable research workflow.
 
-I reviewed all of the codes and their outputs generated by the AI.
+
+
+## 11. AI Assistance
+
+I use ChatGPT Astra 6 to help with general coding task, and to explain some fundamental knowledge related to GPUs and PTX language. I also use it to polish my writings.
+
+I have reviewed all of the codes and their outputs generated by the AI.
 
 ## Project Materials
 
