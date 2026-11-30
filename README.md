@@ -4,7 +4,7 @@ and not subsequently overwritten.
 This is a Principles of Programming Languages course project built
 partly on prior GPU discard research.
 
-The report of this final project is located in  /docs/FINAL_REPORT.md
+The report of this final project is located in docs/FINAL_REPORT.md
 
 ## Requirements
 
@@ -104,7 +104,7 @@ instructions are rejected.
 ## Tests
 
 ```bash
-python3 -m unittest -v test_checker_core test_ptx_parser test_cli
+python3 -m unittest -v test_checker_core test_ptx_parser test_cli test_cli_json test_check_case test_render_research_report
 ```
 
 Tests cover the analysis core, PTX parsing, source-line mapping,
