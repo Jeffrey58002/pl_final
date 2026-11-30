@@ -71,9 +71,15 @@ has not been followed by an overwrite:
 - store removes marks from overwritten bytes;
 - load reports any marked bytes it reads.
 
-Warnings identify the load line, affected byte offsets,
-and related discard lines.
+The checker also tracks registers (taint tracking):
 
+- a load that reads marked bytes marks its destination register;
+- a store from a marked register marks the destination bytes as
+  holding a copied value, instead of clearing them;
+- a later load from those bytes reports a copied-value warning.
+
+Warnings identify the load line, affected byte offsets,
+and related discard lines. Copied-value warnings also list the store lines that copied the value.
 ## Interpretation and Limitations
 
 A warning identifies a read-after-discard pattern.
@@ -82,13 +88,14 @@ Research code may intentionally contain this pattern.
 No warning means that this specific pattern was not found
 under the supported model. It is not a general correctness result.
 
-The current checker does not track register values or the propagation
-of data obtained by a flagged load. Every supported store clears
-the marks on its destination bytes, regardless of the source value.
+Taint tracking covers values copied through registers by the
+supported load and store instructions. A register is marked as a
+whole, even if only some of the bytes it read were marked.
 
-The `examples/copied_readback.ptx` example demonstrates this boundary:
-the first load is flagged, while a later load from a location overwritten
-with that value is not separately flagged.
+The `examples/copied_readback.ptx` example demonstrates this:
+the first load is flagged as a read after discard, and a later load
+from a location overwritten with that value is flagged as a read
+of a copied value.
 
 Branches, loops, arbitrary pointer calculations, multiple targets,
 and general PTX modules are not supported. Unsupported or malformed

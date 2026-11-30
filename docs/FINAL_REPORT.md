@@ -18,7 +18,7 @@ Chia-Wei Lee  |  f00813s  |  chia-wei.lee.gr@dartmouth.edu
 - [9. Limitations and Possible Extensions](#9-limitations-and-possible-extensions)
 - [10. Conclusion](#10-conclusion)
 - [11. AI Assistance](#11-ai-assistance)
-- [12 Project Materials](#12-project-materials)
+- [12. Project Materials](#12-project-materials)
 - [13. Demo](#13-demo)
 - [14. Reference](#14-reference)
 
@@ -32,7 +32,7 @@ The project connects prior GPU discard experiments with programming language con
 
 The tool also compares analysis results with user-defined expectations.
 
-This is useful for some research programs (such as mine) that intentionally contain a read-after-discard pattern, this can help flag anomalies: a warning may be expected, while a missing or changed warning may indicate an unintended change to the experiment.
+This is useful for research programs, such as mine, that intentionally contain a read-after-discard pattern. In these programs, a warning may be expected, while a missing or changed warning may indicate an unintended change to the experiment.
 
 The project also connects these checks with historical experiment data and automatically generates both a JSON report and a readable summary.
 
@@ -92,11 +92,13 @@ The implementation contains a core checker and supporting tools for expectation 
 
 `ptx_parser.py` translates supported memory instructions into tuples:
 
-    (operation, offset, size)
+    (operation, offset, size, register)
 
-For example, an eight-byte load at offset zero becomes:
+For example, an eight-byte load at offset zero into `%rd2` becomes:
 
-    ("load", 0, 8)
+    ("load", 0, 8, "%rd2")
+
+The register is the destination of a load or the source of a store. A discard has no register, so it is written as `(operation, offset, size)`.
 
 The parser checks supported syntax, register conventions, bounds, and offset alignment. It also records the original source line for each operation.
 
@@ -108,17 +110,23 @@ The parser checks supported syntax, register conventions, bounds, and offset ali
 
 The dictionary does not store the actual memory values. It only records which bytes were discarded and have not yet been overwritten.
 
+The core also keeps 2 smaller records for taint tracking:
+- which registers hold a value read from discarded bytes.
+- which bytes were overwritten with such a value.
+
 ### Command-Line Interface
 
 `check_ptx.py` reads an input file and prints diagnostics.
 
-There are 3 types of exit code, each cooresponding to an error:
+The checker uses 3 exit codes:
 
 - 0: analysis completed without discard-related warnings.
 - 1: analysis completed with warnings.
 - 2: analysis could not be completed.
 
 When reporting a warning, the checker shows the instruction’s line number in the original PTX file, making it easier for the user to locate the relevant code.
+
+A read of a copied value is reported as `read of a value copied from discarded bytes`, with an extra line listing the store lines that copied the value.
 
 ### Structured Results and Expectation Comparison
 
@@ -159,7 +167,7 @@ Mark every byte in the discarded range with the current operation index, replaci
 Remove markers for every byte in the written range.
 
 `Load`:
-The checker looks for bytes that appear in both the load range and the list of currently marked bytes. If it finds any, it reports a warning. Leave the state unchanged.
+The checker looks for bytes that appear in both the load range and the list of currently marked bytes. If it finds any, it reports a warning. Leave `D` unchanged.
 
 Memory barrier:
 Leave the discard-mark state unchanged.
@@ -182,27 +190,34 @@ Discard establishes markers, store removes overwritten markers, and load preserv
 
 Therefore, the checker warns about a load exactly when it reads at least one byte that is still marked as discarded.
 
-### Connection to Program Analysis
+### Taint Tracking
 
-The checker is a small instance of a **forward dataflow analysis**, a standard technique in compilers and static analyzers. It can also be read as a simple **abstract interpretation** of the PTX fragment.
+A load from discarded bytes puts an uncertain value into a register. If that register is later stored somewhere else, the uncertain value moves with it. Our checker follows this with 3 extra rules:
 
-**Abstract state.** A concrete GPU execution has actual byte values in memory. The checker replaces these values with an *abstract state*: the map `D` from byte offsets to the discard that last marked them. Every concrete value is forgotten; the analysis keeps only the one property it needs, namely whether each byte may hold uncertain contents. This is the central idea of abstract interpretation: run the program over a simpler domain that keeps only the property being checked.
+`Load`: If the load reads any marked byte, mark its destination register. Otherwise, clear the register's mark.
 
-**Transfer functions.** Each instruction is interpreted as a function from one abstract state to the next. In the classic *gen/kill* form used for dataflow analyses:
+`Store`: If the source register is marked, mark the destination bytes as holding a *copied* value, instead of clearing them. If the source register is clean, clear the destination bytes as before.
 
-    D_out = (D_in − kill(i)) ∪ gen(i)
+`Load` from copied bytes: Report a copied-value warning. It lists the original discard line and the store line that copied the value.
 
-- `discard` *generates* markers for all 128 bytes.
-- `store` *kills* the markers of the bytes it writes.
-- `load` and `membar.gl` neither generate nor kill; a load only *inspects* the state.
+For example:
 
-This has the same structure as **reaching definitions**, a textbook compiler analysis. Here, the "definitions" are discard instructions, and a store kills them byte by byte. A warning asks: does some discard still reach a byte that this load reads? The discard line numbers in each warning are exactly the discards that reach the load.
+    discard bytes 0-127
+    load bytes 0-3 into %r2     -> warning: read after discard
+    store %r2 to bytes 4-7
+    load bytes 4-7 into %r3     -> warning: read of a copied value
 
-**Relation to uninitialized-read detection.** The question is closely related to detecting reads of uninitialized memory. Java's *definite assignment* rule checks this statically for local variables. Tools such as Valgrind Memcheck and MemorySanitizer check it dynamically by keeping a "defined" bit for each byte of memory. After a discard, the bytes behave like uninitialized memory: a store makes them defined again, and a load from them is suspicious. This checker does the per-byte bookkeeping statically, without running the GPU program.
+A register is marked as a whole. If an 8-byte load reads 4 marked bytes and 4 clean bytes, the entire register is marked. This may over-report, but it never misses a copied value within the supported instructions.
 
-**Why straight-line code keeps the analysis simple.** Without branches, each instruction has exactly one predecessor, so the analysis is a single pass and the result is exact under the model. Supporting branches would require a *join* at control-flow merge points. Because a read is suspicious if the byte *may* be discarded on any path, the join would be set union, which makes this a *may* analysis. Loops would additionally require iterating to a fixed point. That iteration always terminates here, because there are only 128 bytes and finitely many discard instructions, so `D` can grow only a finite number of times.
+### The Checker as a Dataflow Analysis
 
-**Value flow and taint.** The `copied_readback` limitation (Section 9) is what program analysis calls missing **taint propagation**. The checker tracks the state of memory bytes but not of registers. MemorySanitizer, for comparison, propagates its "defined" bits through registers and arithmetic, so a value copied from uncertain memory stays marked. Extending `D` with an entry per register, and letting load and store copy markers between registers and memory, would handle this case.
+In this project, the checker uses a standard compiler technique called **dataflow analysis**. Instead of tracking the real values in memory, it only tracks one fact about each byte: "has this byte been discarded and not overwritten yet?" That set of facts is the map `D`.
+
+Each instruction updates `D` in a simple way: `discard` adds marks, `store` removes marks, and `load` only checks them. Compilers use the same add/remove pattern in a textbook analysis called **reaching definitions**. Here, a warning means that a discard "reaches" the load without being overwritten first.
+
+The idea is also similar to tools that catch reads of **uninitialized memory**, such as Valgrind. After a discard, the bytes act like uninitialized memory: writing to them makes them safe again, and reading them first is suspicious. The difference is that this checker works statically, without running the program.
+
+The register rules in the previous subsection are an instance of **taint tracking**.
 
 ## 7. Research Case Study
 
@@ -224,23 +239,12 @@ Case B has the below sequence:
 
 - The checker reports the four-byte load at source line 8, with affected offsets [0, 1, 2, 3] and discard source line 6.
 
-- The original build's SASS review records CCTL.E.RML2 between the target store and load in core_B. No such instruction is
-recorded for core_A.
-
 - The checker examples are manually adapted instruction fragments.
 - The historical SASS belongs to the original experiment build, not to a compilation of these adapted fragments.
 
-### Confirmation in the Compiled GPU Code
-
-PTX instructions are translated into lower-level GPU instructions before execution. Therefore, I also inspected the compiled instructions from the original experiment to confirm that the discard operation was still present after compilation.
-
-In the original build, `core_B` contained the SASS instruction `CCTL.E.RML2` between its store and load. This is the compiled low-level instruction corresponding to the PTX discard operation. `core_A`, which did not use discard, did not contain this instruction.
-
-This check confirms that the compiled A and B kernels had the intended instruction difference.
-
 ### Annotated SASS: `core_A` vs. `core_B`
 
-The listings below come from `cuobjdump --dump-sass` output for the original build (`references/gpu-discard-experiment/evidence/wave1_20261031_v2_build/sass.txt`, target `sm_120`). Both kernels begin with the same three instructions at `0x0000`–`0x0020`, which load the stack pointer, the memory descriptor, and the target address into `R2:R3`; those lines are omitted.
+PTX instructions are translated into lower-level GPU instructions before execution, so I also inspected the compiled instructions from the original experiment to confirm that the discard was still present after compilation. SASS is the actual machine code the GPU runs. We used `cuobjdump --dump-sass` to print the SASS of the original build (`references/gpu-discard-experiment/evidence/wave1_20261031_v2_build/sass.txt`) and compared the two kernels line by line. Both kernels start with the same 3 setup instructions (`0x0000`–`0x0020`), so we left those out.
 
 **`core_A`** (store → fence → fence → load):
 
@@ -283,16 +287,16 @@ The listings below come from `cuobjdump --dump-sass` output for the original bui
 /*0120*/ EXIT ;
 ```
 
-Observations:
+What this comparison shows:
 
-- **One-instruction difference.** Apart from the address shift, the two kernels are identical except for `CCTL.E.RML2 [R2]` at `0x0090` in `core_B`. This is the compiled form of `discard.global.L2`. It sits between the store at `0x0040` and the load at `0x00e0`, matching the `store -> discard -> load` order that the checker analyzes in `research_B.ptx`.
-- **The discard uses the same address register as the store and the load.** All three refer to `R2`, so the discard targets the same location that was written and then read, as `research_B.ptx` models with `%rd1`.
-- **The fences were not optimized away.** Each `membar.gl` becomes `MEMBAR.SC.GPU` followed by `ERRBAR`, `CGAERRBAR`, and `CCTL.IVALL`. `core_A` keeps both of its fences, so it differs from `core_B` only by the discard, not by its ordering structure.
-- **`.cg` accesses became `.STRONG.GPU` accesses.** `st.global.cg` and `ld.global.cg` compile to `STG.E.STRONG.GPU` and `LDG.E.STRONG.GPU`.
-- **The constant is not a memory read.** `NEW = 0xdeadbeef` is materialized by `HFMA2` with two fp16 immediates, whose bit patterns are `0xdead` and `0xbeef`. The only read of the target is the `LDG` at `0x00d0` in A and `0x00e0` in B.
-- **The result store follows the target read.** The 64-bit `STG.E.64` to the result buffer comes after the `LDG`, so the recorded value is the one returned by the target load.
+- **The two kernels differ by exactly one line.** `core_B` has one extra instruction, `CCTL.E.RML2` at `0x0090`. This is the discard. Everything else is the same. The later addresses in B just shift down by one slot.
+- **The discard is in the right place.** It comes after the store and before the load, which is the same `store -> discard -> load` order used in `research_B.ptx`.
+- **All three operations use the same address.** The store, the discard, and the load all use register `R2`, so they all touch the same memory location.
+- **The compiler kept the fences.** Each `membar.gl` turned into 4 SASS lines, and both kernels still have both fences. So the discard is the only real difference between A and B.
+- **There are no hidden extra reads.** The value `0xdeadbeef` is built directly into a register by `HFMA2`, it is not loaded from memory. The only read of the target is the one `LDG` instruction.
+- **The saved result really comes from that read.** The value is written to the result buffer only after the `LDG`.
 
-This SASS review establishes only which instructions the compiler emitted and in what order. It does not establish the hardware's timing, or which value the load will return. That distinction is the same one the checker makes: it verifies the *program pattern*, while the historical data in Section 8 records the *observed behavior*.
+In short, the SASS confirms that the GPU received the program we intended. It does not tell us what value the load will return; that depends on the hardware at run time. The checker works the same way: it checks how the program is written, while the data in `Section 8` shows what actually happened when it ran.
 
 ## 8. Evaluation
 
@@ -310,10 +314,11 @@ The main question was what happens between a discard and a later load.
 
 ### Automated Tests
 
-We ran several tests, these tests cover:
+We ran 42 automated tests. These tests cover:
 
 - Parsing supported PTX instructions.
 - Tracking discarded and overwritten bytes.
+- Tracking values copied through registers (taint tracking).
 - Reporting warnings and source-line numbers.
 - Producing JSON output.
 - Comparing actual warnings with expected warnings.
@@ -329,12 +334,12 @@ We ran 6 example programs to demonstrate the checker’s behavior:
 | Research case A | Storing a value and then reading it without discard | No warning |
 | Research case B | Storing a value, discarding the region, and then reading it without another store | Warning |
 | Partial overwrite | Rewriting only part of the data before reading a larger range | Warning for the bytes that were not rewritten |
-| Copying a read value | Reading discarded data, storing the returned value elsewhere, and reading the new location | The first load produced a warning, but the later load did not |
+| Copying a read value | Reading discarded data, storing the returned value elsewhere, and reading the new location | Both loads produced warnings: the first as a read after discard, the second as a read of a copied value |
 | Unsupported input | Providing a branch instruction that the checker does not support | The checker reported that it could not analyze the input |
 
 All 6 examples produced the expected results.
 
-The copied-value example also shows an important limitation. The checker tracks whether memory bytes were discarded or overwritten, but it does not follow the actual value after that value is copied to another location.
+The copied-value example shows the taint tracking at work. The value read from discarded memory is stored at a new location, and the checker still flags the later read from that location, pointing back to the original discard and to the store that copied it.
 
 ### Historical Experiment Results
 
@@ -346,8 +351,8 @@ This project uses conditions A and B, giving 128 A/B trials from each process an
 The checker found that both PTX examples matched their expected
 patterns:
 
-- Case A had no read-after-discard warning.
-- Case B had the expected read-after-discard warning.
+- `Case A` had no read-after-discard warning.
+- `Case B` had the expected read-after-discard warning.
 
 The historical readback results were:
 
@@ -370,15 +375,15 @@ These observations came from earlier GPU experiments. The PTX examples used by t
 
 ## 9. Limitations and Possible Extensions
 
-- The checker records whether each byte was discarded and whether it was later overwritten. It does not record the actual value stored in that byte, and it does not follow values as they move between GPU registers or memory locations, which might be a helpful function to support in the future works.
-    
-    The `copied_readback` example demonstrates this limitation. The first load reads from discarded memory and produces a warning. The loaded value is then stored at another location. That store removes any discard mark at the new location, so a later load from the new location does not produce another warning. The checker does not remember that the stored value originally came from discarded memory.
+- The checker records whether each byte was discarded and whether it was later overwritten. It does not record the actual value stored in that byte.
+
+- Taint tracking follows values only through the supported load and store instructions. Real PTX programs also move values with arithmetic and `mov` instructions, supporting them would require a taint rule for each instruction. A register is also marked as a whole, which can over-report when a load reads both marked and clean bytes.
 
 - The connection between the PTX examples and the data is currently specified manually. The tool does not automatically extract these PTX fragments from a complete CUDA program.
 
 Possible future improvements include:
 
-- Following values after they are copied.
+- Following values through arithmetic and other register instructions.
 - Tracking more than one memory region.
 - Supporting more PTX instructions and address forms.
 - Extracting supported instruction fragments from larger programs.
@@ -386,14 +391,11 @@ Possible future improvements include:
 
 ## 10. Conclusion
 
-This project implements a static checker for read-after-discard patterns in restricted PTX fragments. Its byte-level tracking
-distinguishes complete and partial overwrites and reports the relevant source locations.
+This project implements a static checker for read-after-discard patterns in restricted PTX fragments. Its byte-level tracking distinguishes complete and partial overwrites and reports the relevant source locations. Register taint tracking extends this to values that are read from discarded bytes and then copied to another location.
 
-The expectation comparison makes the checker useful for experimental code: an intentional warning can be accepted, while a missing or
-changed warning can draw attention to an unintended change.
+The expectation comparison makes the checker useful for experimental code: an intentional warning can be accepted, while a missing or changed warning can draw attention to an unintended change.
 
-The reporting workflow links these checks with historical readback data. It helps the user review program structure and observed behavior
-together, with source information and trial-level records.
+The reporting workflow links these checks with historical readback data. It helps the user review program structure and observed behavior together, with source information and trial-level records.
 
 The project demonstrates how explicit state-transfer rules can support a small program-analysis tool and a repeatable research workflow.
 
@@ -403,14 +405,15 @@ The project demonstrates how explicit state-transfer rules can support a small p
 
 I use ChatGPT Astra 6 to help with general coding task, and to explain some fundamental knowledge related to GPUs and PTX language. I also use it to polish my writings.
 
+I also used Claude Opus 5.5 to implement register taint tracking, annotate the SASS listings.
+
 I have reviewed all of the codes and their outputs generated by the AI.
 
-The AI model did not make any major mistakes, especially when it comes to programming. It does, however, have a tendency of generating too much unnecessary tests and some scripts feel excessive.
+The AI model did not make any major mistakes, especially when it comes to programming. It does, however, have a tendency of generating too many unnecessary tests and some scripts feel excessive. For example, the same bounds check appears in both `ptx_parser.py` and `checker_core.py`, and both modules contain a `__main__` demo block with hard-coded expected results that repeat what the unit tests already check.
 
 ## 12. Project Materials
 
 - README.md: usage and supported scope.
-- docs/ANALYSIS_MODEL.md: transfer rules and invariant.
 - docs/RESEARCH_CASE_STUDY.md: original research correspondence.
 - docs/EVALUATION_RESULTS.md: recorded example outputs.
 - references/gpu-discard-experiment/: preserved research materials.

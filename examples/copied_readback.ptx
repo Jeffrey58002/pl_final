@@ -1,4 +1,4 @@
-// Demonstrates the boundary of overwrite tracking.
+
 discard.global.L2 [%rd1], 128;
 membar.gl;
 ld.global.cg.u32 %r2, [%rd1];
