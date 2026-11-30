@@ -1,12 +1,10 @@
-# FINAL_REPORT
-The report of this final project is located in /docs/FINAL_REPORT.md
-# PTX Discard Read Checker
-
 A small static checker for reads from memory that has been discarded
 and not subsequently overwritten.
 
 This is a Principles of Programming Languages course project built
 partly on prior GPU discard research.
+
+The report of this final project is located in  /docs/FINAL_REPORT.md
 
 ## Requirements
 
