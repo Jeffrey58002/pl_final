@@ -182,6 +182,28 @@ Discard establishes markers, store removes overwritten markers, and load preserv
 
 Therefore, the checker warns about a load exactly when it reads at least one byte that is still marked as discarded.
 
+### Connection to Program Analysis
+
+The checker is a small instance of a **forward dataflow analysis**, a standard technique in compilers and static analyzers. It can also be read as a simple **abstract interpretation** of the PTX fragment.
+
+**Abstract state.** A concrete GPU execution has actual byte values in memory. The checker replaces these values with an *abstract state*: the map `D` from byte offsets to the discard that last marked them. Every concrete value is forgotten; the analysis keeps only the one property it needs, namely whether each byte may hold uncertain contents. This is the central idea of abstract interpretation: run the program over a simpler domain that keeps only the property being checked.
+
+**Transfer functions.** Each instruction is interpreted as a function from one abstract state to the next. In the classic *gen/kill* form used for dataflow analyses:
+
+    D_out = (D_in − kill(i)) ∪ gen(i)
+
+- `discard` *generates* markers for all 128 bytes.
+- `store` *kills* the markers of the bytes it writes.
+- `load` and `membar.gl` neither generate nor kill; a load only *inspects* the state.
+
+This has the same structure as **reaching definitions**, a textbook compiler analysis. Here, the "definitions" are discard instructions, and a store kills them byte by byte. A warning asks: does some discard still reach a byte that this load reads? The discard line numbers in each warning are exactly the discards that reach the load.
+
+**Relation to uninitialized-read detection.** The question is closely related to detecting reads of uninitialized memory. Java's *definite assignment* rule checks this statically for local variables. Tools such as Valgrind Memcheck and MemorySanitizer check it dynamically by keeping a "defined" bit for each byte of memory. After a discard, the bytes behave like uninitialized memory: a store makes them defined again, and a load from them is suspicious. This checker does the per-byte bookkeeping statically, without running the GPU program.
+
+**Why straight-line code keeps the analysis simple.** Without branches, each instruction has exactly one predecessor, so the analysis is a single pass and the result is exact under the model. Supporting branches would require a *join* at control-flow merge points. Because a read is suspicious if the byte *may* be discarded on any path, the join would be set union, which makes this a *may* analysis. Loops would additionally require iterating to a fixed point. That iteration always terminates here, because there are only 128 bytes and finitely many discard instructions, so `D` can grow only a finite number of times.
+
+**Value flow and taint.** The `copied_readback` limitation (Section 9) is what program analysis calls missing **taint propagation**. The checker tracks the state of memory bytes but not of registers. MemorySanitizer, for comparison, propagates its "defined" bits through registers and arithmetic, so a value copied from uncertain memory stays marked. Extending `D` with an entry per register, and letting load and store copy markers between registers and memory, would handle this case.
+
 ## 7. Research Case Study
 
 We use two examples from the earlier GPU experiment: `core_A` and `core_B`.
@@ -215,6 +237,62 @@ PTX instructions are translated into lower-level GPU instructions before executi
 In the original build, `core_B` contained the SASS instruction `CCTL.E.RML2` between its store and load. This is the compiled low-level instruction corresponding to the PTX discard operation. `core_A`, which did not use discard, did not contain this instruction.
 
 This check confirms that the compiled A and B kernels had the intended instruction difference.
+
+### Annotated SASS: `core_A` vs. `core_B`
+
+The listings below come from `cuobjdump --dump-sass` output for the original build (`references/gpu-discard-experiment/evidence/wave1_20261031_v2_build/sass.txt`, target `sm_120`). Both kernels begin with the same three instructions at `0x0000`–`0x0020`, which load the stack pointer, the memory descriptor, and the target address into `R2:R3`; those lines are omitted.
+
+**`core_A`** (store → fence → fence → load):
+
+```
+/*0030*/ HFMA2 R5, -RZ, RZ, -427.25, -1.7333984375 ; // R5 = 0xdeadbeef (NEW), encoded as two fp16 halves
+/*0040*/ STG.E.STRONG.GPU desc[UR4][R2.64], R5 ;     // st.global.cg.u32 [target], NEW
+/*0050*/ MEMBAR.SC.GPU ;                             // first membar.gl ...
+/*0060*/ ERRBAR;                                     //   ... expanded into a fence plus
+/*0070*/ CGAERRBAR ;                                 //   error barriers and a
+/*0080*/ CCTL.IVALL ;                                //   cache-control instruction
+/*0090*/ MEMBAR.SC.GPU ;                             // second membar.gl (same expansion)
+/*00a0*/ ERRBAR;
+/*00b0*/ CGAERRBAR ;
+/*00c0*/ CCTL.IVALL ;
+/*00d0*/ LDG.E.STRONG.GPU R2, desc[UR4][R2.64] ;     // ld.global.cg.u32 %r1, [target]
+/*00e0*/ LDC.64 R4, c[0x0][0x388] ;                  // load the result-buffer address
+/*00f0*/ HFMA2 R3, -RZ, RZ, 0, 0 ;                   // R3 = 0: zero-extend the 32-bit value
+/*0100*/ STG.E.64 desc[UR4][R4.64], R2 ;             // *r = v (64-bit result store)
+/*0110*/ EXIT ;
+```
+
+**`core_B`** (store → fence → **discard** → fence → load):
+
+```
+/*0030*/ HFMA2 R5, -RZ, RZ, -427.25, -1.7333984375 ; // R5 = 0xdeadbeef (NEW)
+/*0040*/ STG.E.STRONG.GPU desc[UR4][R2.64], R5 ;     // st.global.cg.u32 [target], NEW
+/*0050*/ MEMBAR.SC.GPU ;                             // membar.gl ...
+/*0060*/ ERRBAR;
+/*0070*/ CGAERRBAR ;
+/*0080*/ CCTL.IVALL ;
+/*0090*/ CCTL.E.RML2 [R2] ;                          // discard.global.L2 [target], 128  <-- only in core_B
+/*00a0*/ MEMBAR.SC.GPU ;                             // membar.gl ...
+/*00b0*/ ERRBAR;
+/*00c0*/ CGAERRBAR ;
+/*00d0*/ CCTL.IVALL ;
+/*00e0*/ LDG.E.STRONG.GPU R2, desc[UR4][R2.64] ;     // ld.global.cg.u32 %r1, [target]
+/*00f0*/ LDC.64 R4, c[0x0][0x388] ;                  // load the result-buffer address
+/*0100*/ HFMA2 R3, -RZ, RZ, 0, 0 ;                   // zero-extend
+/*0110*/ STG.E.64 desc[UR4][R4.64], R2 ;             // *r = v
+/*0120*/ EXIT ;
+```
+
+Observations:
+
+- **One-instruction difference.** Apart from the address shift, the two kernels are identical except for `CCTL.E.RML2 [R2]` at `0x0090` in `core_B`. This is the compiled form of `discard.global.L2`. It sits between the store at `0x0040` and the load at `0x00e0`, matching the `store -> discard -> load` order that the checker analyzes in `research_B.ptx`.
+- **The discard uses the same address register as the store and the load.** All three refer to `R2`, so the discard targets the same location that was written and then read, as `research_B.ptx` models with `%rd1`.
+- **The fences were not optimized away.** Each `membar.gl` becomes `MEMBAR.SC.GPU` followed by `ERRBAR`, `CGAERRBAR`, and `CCTL.IVALL`. `core_A` keeps both of its fences, so it differs from `core_B` only by the discard, not by its ordering structure.
+- **`.cg` accesses became `.STRONG.GPU` accesses.** `st.global.cg` and `ld.global.cg` compile to `STG.E.STRONG.GPU` and `LDG.E.STRONG.GPU`.
+- **The constant is not a memory read.** `NEW = 0xdeadbeef` is materialized by `HFMA2` with two fp16 immediates, whose bit patterns are `0xdead` and `0xbeef`. The only read of the target is the `LDG` at `0x00d0` in A and `0x00e0` in B.
+- **The result store follows the target read.** The 64-bit `STG.E.64` to the result buffer comes after the `LDG`, so the recorded value is the one returned by the target load.
+
+This SASS review establishes only which instructions the compiler emitted and in what order. It does not establish the hardware's timing, or which value the load will return. That distinction is the same one the checker makes: it verifies the *program pattern*, while the historical data in Section 8 records the *observed behavior*.
 
 ## 8. Evaluation
 

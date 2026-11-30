@@ -126,5 +126,5 @@ adapted fragments.
 Implementation and tests were developed with generative AI assistance
 and reviewed through step-by-step explanation and local execution.
 
-The final report will document the models used, their contributions,
-and issues identified during review.
+Section 11 of `docs/FINAL_REPORT.md` documents the model used,
+its contributions, and issues identified during review.
