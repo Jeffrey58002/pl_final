@@ -414,7 +414,6 @@ The AI model did not make any major mistakes, especially when it comes to progra
 ## 12. Project Materials
 
 - README.md: usage and supported scope.
-- docs/RESEARCH_CASE_STUDY.md: original research correspondence.
 - docs/EVALUATION_RESULTS.md: recorded example outputs.
 - references/gpu-discard-experiment/: preserved research materials.
 
