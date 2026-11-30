@@ -1,5 +1,9 @@
-# A Byte-Level Static Checker for Read-After-Discard Patterns
-# in Restricted PTX Fragments
+# A Byte-Level Static Checker for Read-After-Discard Patterns in Restricted PTX Fragments
+---
+
+Chia-Wei Lee  |  f00813s  |  chia-wei.lee.gr@dartmouth.edu
+
+---
 
 ## Table of Contents
 
@@ -14,8 +18,9 @@
 - [9. Limitations and Possible Extensions](#9-limitations-and-possible-extensions)
 - [10. Conclusion](#10-conclusion)
 - [11. AI Assistance](#11-ai-assistance)
-- [Project Materials](#project-materials)
-- [12. Demo](#12-demo)
+- [12 Project Materials](#12-project-materials)
+- [13. Demo](#13-demo)
+- [14. Reference](#14-reference)
 
 ## 1. Project Overview
 
@@ -27,7 +32,7 @@ The project connects prior GPU discard experiments with programming language con
 
 The tool also compares analysis results with user-defined expectations.
 
-This is useful for some research programs (such as mine) that intentionally contain a read-after-discard pattern, this can help flag anomolies: a warning may be expected, while a missing or changed warning may indicate an unintended change to the experiment.
+This is useful for some research programs (such as mine) that intentionally contain a read-after-discard pattern, this can help flag anomalies: a warning may be expected, while a missing or changed warning may indicate an unintended change to the experiment.
 
 The project also connects these checks with historical experiment data and automatically generates both a JSON report and a readable summary.
 
@@ -35,7 +40,7 @@ The project also connects these checks with historical experiment data and autom
 
 My prior GPU research includes kernels that intentionally perform a **store**, a **discard**, and a subsequent **load**. These kernels provide concrete examples for developing a source-level checker.
 
-In this course project, I asks a narrower question:
+In this course project, I ask a narrower question:
 
 ##### Can a static analysis identify which bytes a load reads after a discard, when those bytes have not been overwritten in between?
 
@@ -52,7 +57,7 @@ The new course-project work consists of the checker, parser, command-line interf
 
 The PTX `discard` instruction lets a program drop a selected 128-byte block in the GPU’s L2 cache without writing it back to memory first. As a result, reading that region before writing new data to it may produce values that are not stable or normally predictable. This command allows the developer to discard data that they are certain is no longer needed, thereby saving the time and bandwidth that would otherwise be spent writing it back to memory.
 
-This behavior makes discard interesting for my GPU weird-machine research. A weird machine uses unintended or unusual system behavior as a possible computational mechanism. My research investigates whether the effects produced by discard can be made reproducible and controlled well enough to represent or transform computational state.
+This behavior makes discard interesting for my GPU side channel exploitations [[1]](#ref1). A weird machine uses unintended or unusual system behavior as a possible computational mechanism. My research investigates whether the effects produced by discard can be made reproducible and controlled well enough to represent or transform computational state.
 
 The order of memory operations is therefore important. For example, storing a value, discarding the region, and then loading from it represents a different experimental pattern from storing a new value after the discard and before the load.
 
@@ -119,7 +124,7 @@ When reporting a warning, the checker shows the instruction’s line number in t
 
 The command-line checker can output JSON so that other programs can read its results directly.
 
-Each case has a JSON file describing the warnings we expect. `check_case.py` compares the actual warnings with those expectations.`
+Each case has a JSON file describing the warnings we expect. `check_case.py` compares the actual warnings with those expectations.
 
 For each experiment case, the user provides an **expectation file** describing whether warnings should appear and, if so, their locations and affected bytes.
 
@@ -285,39 +290,7 @@ The report keeps the trial numbers and source-file information so that unusual r
 
 These observations came from earlier GPU experiments. The PTX examples used by the checker were manually created to represent the same A and B instruction patterns. The historical results were not produced by new executions of these example files.
 
-
-### Historical Data Integration
-
-We also applied the reporting workflow to 2 existing GPU experiment datasets. Each dataset contains 256 trials across 4 conditions.
-This project links conditions A and B, covering 128 trials per process and 256 linked trials in total. Conditions C and D remain in the source files but are outside this linkage.
-
-Both PTX examples matched their configured expectations: A had no
-warning, while B had the expected **read-after-discard** warning.
-
-The generated report presents the historical observations separately
-for each process:
-
-| Process | Case | Returned NEW | Returned another value |
-|---|---|---:|---:|
-| 1 | A | 64 | 0 |
-| 1 | B | 62 | 2 |
-| 2 | A | 64 | 0 |
-| 2 | B | 0 | 64 |
-
-- NEW refers to the value written by the historical kernels,
-`deadbeef`. All non-NEW values in these A/B observations were zero.
-
-The table illustrates why program checks and experimental observations
-are reported separately. The same B instruction pattern is associated
-with different readback distributions in the two historical processes.
-
-The workflow automatically brings these results together and retains
-the relevant trial IDs. However, it does not determine the cause of the difference between processes.
-
-
 ## 9. Limitations and Possible Extensions
-
-- The checker supports only a small part of PTX. It analyzes instructions that appear in a fixed order and does not currently support branches, loops, arbitrary addresses, or complete PTX programs.
 
 - The checker records whether each byte was discarded and whether it was later overwritten. It does not record the actual value stored in that byte, and it does not follow values as they move between GPU registers or memory locations, which might be a helpful function to support in the future works.
     
@@ -354,9 +327,9 @@ I use ChatGPT Astra 6 to help with general coding task, and to explain some fund
 
 I have reviewed all of the codes and their outputs generated by the AI.
 
-The AI model did not made any major mistakes, especially when it comes to programming. It does, however, have a tendency of generating too much unnecessary tests and some scripts feels excessive.
+The AI model did not make any major mistakes, especially when it comes to programming. It does, however, have a tendency of generating too much unnecessary tests and some scripts feel excessive.
 
-## Project Materials
+## 12. Project Materials
 
 - README.md: usage and supported scope.
 - docs/ANALYSIS_MODEL.md: transfer rules and invariant.
@@ -364,13 +337,13 @@ The AI model did not made any major mistakes, especially when it comes to progra
 - docs/EVALUATION_RESULTS.md: recorded example outputs.
 - references/gpu-discard-experiment/: preserved research materials.
 
-## 12. Demo
+## 13. Demo
 
-This section showcases how to check the intended program patterns and combine the checks with historical experiment results. We uses Python and the existing project files, no GPU or additional Python packages are required. 
+This section showcases how to check the intended program patterns and combine the checks with historical experiment results. We use Python and the existing project data, no GPU or additional Python packages are required. 
 
 Run the commands below from the repository root. These commands analyze the PTX examples and summarize saved data; they do not run new GPU experiments.
 
-### 12.1 Checking the Program Patterns
+### 13.1 Checking the Program Patterns
 
 First, run the automated tests:
 
@@ -411,7 +384,7 @@ The expected comparison results are:
 
 *Figure 1. Automated tests and comparisons showing a match, a mismatch, and unsupported input.*
 
-### 12.2 Connecting the Checks with Historical Results
+### 13.2 Connecting the Checks with Historical Results
 
 Generate the combined JSON report and its readable summary:
 
@@ -440,3 +413,8 @@ This demonstrates the purpose of the reporting workflow: the same B program patt
 ![Program checks and historical readback results](images/demo_results.png)
 
 *Figure 2. The generated summary connects program-pattern checks with historical observations from two separate processes.*
+
+
+## 14. Reference
+
+<a id="ref1"></a>[1] [Invalidate+Compare](https://www.usenix.org/conference/usenixsecurity24/presentation/zhang-zhenkai)
