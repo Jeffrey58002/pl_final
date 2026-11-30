@@ -8,16 +8,40 @@ def analyze(operations):
 
     Each operation is:
         (kind, offset, size)
+    or
+        (kind, offset, size, register)
+
+    The optional register is the destination of a load or the source
+    of a store. It is used for taint tracking: a register loaded from
+    discarded bytes is tainted, and storing a tainted register marks
+    the destination bytes as holding a copied uncertain value.
 
     Assumptions:
     - Operations occur in the given order.
     - All offsets refer to the same target.
+    - Registers change only through the loads given here.
     - This function does not verify GPU memory ordering.
     """
+    # byte -> step of the discard that marked it (direct marks).
     discarded = {}
+    # byte -> (discard steps, store step) for bytes overwritten with a
+    # value that was copied, through a register, from discarded bytes.
+    copied = {}
+    # register -> discard steps that its current value depends on.
+    tainted = {}
     warnings = []
 
-    for step, (kind, offset, size) in enumerate(operations, start=1):
+    for step, operation in enumerate(operations, start=1):
+        if len(operation) == 3:
+            kind, offset, size = operation
+            register = None
+        elif len(operation) == 4:
+            kind, offset, size, register = operation
+        else:
+            raise ValueError(
+                f"Step {step}: operation must have 3 or 4 fields"
+            )
+
         # Reject unsupported operations instead of silently skipping them.
         if kind not in SUPPORTED_OPERATIONS:
             raise ValueError(f"Step {step}: unsupported operation {kind!r}")
@@ -39,15 +63,27 @@ def analyze(operations):
         if kind == "discard":
             for byte in accessed_bytes:
                 discarded[byte] = step
+                copied.pop(byte, None)
 
         elif kind == "store":
+            source_taint = tainted.get(register)
+
             for byte in accessed_bytes:
                 discarded.pop(byte, None)
+
+                if source_taint:
+                    copied[byte] = (source_taint, step)
+                else:
+                    copied.pop(byte, None)
 
         elif kind == "load":
             affected = [
                 byte for byte in accessed_bytes
                 if byte in discarded
+            ]
+            copied_affected = [
+                byte for byte in accessed_bytes
+                if byte in copied
             ]
 
             if affected:
@@ -60,6 +96,33 @@ def analyze(operations):
                     "affected_bytes": affected,
                     "discard_steps": sources,
                 })
+
+            if copied_affected:
+                warnings.append({
+                    "load_step": step,
+                    "affected_bytes": copied_affected,
+                    "discard_steps": sorted(set().union(*(
+                        copied[byte][0] for byte in copied_affected
+                    ))),
+                    "copied_by_store_steps": sorted({
+                        copied[byte][1] for byte in copied_affected
+                    }),
+                })
+
+            # The whole destination register becomes tainted if any
+            # byte it reads is uncertain; otherwise it becomes clean.
+            if register is not None:
+                taint = frozenset(
+                    {discarded[byte] for byte in affected}
+                    | set().union(*(
+                        copied[byte][0] for byte in copied_affected
+                    ))
+                )
+
+                if taint:
+                    tainted[register] = taint
+                else:
+                    tainted.pop(register, None)
 
     return warnings
 

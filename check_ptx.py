@@ -68,12 +68,20 @@ def print_text_report(report):
         return
 
     for warning in report["warnings"]:
-        print(
-            f"{path}:{warning['load_line']}: warning: "
-            "read after discard without complete overwrite"
-        )
+        if "copied_by_store_lines" in warning:
+            message = "read of a value copied from discarded bytes"
+        else:
+            message = "read after discard without complete overwrite"
+
+        print(f"{path}:{warning['load_line']}: warning: {message}")
         print(f"  Affected byte offsets: {warning['affected_bytes']}")
         print(f"  Related discard lines: {warning['discard_lines']}")
+
+        if "copied_by_store_lines" in warning:
+            print(
+                "  Copied by store lines: "
+                f"{warning['copied_by_store_lines']}"
+            )
 
 
 def main():

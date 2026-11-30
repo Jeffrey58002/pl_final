@@ -97,6 +97,10 @@ Actual stdout:
 examples/copied_readback.ptx:4: warning: read after discard without complete overwrite
   Affected byte offsets: [0, 1, 2, 3]
   Related discard lines: [2]
+examples/copied_readback.ptx:6: warning: read of a value copied from discarded bytes
+  Affected byte offsets: [4, 5, 6, 7]
+  Related discard lines: [2]
+  Copied by store lines: [5]
 ```
 
 Actual stderr:

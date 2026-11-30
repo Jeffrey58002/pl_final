@@ -10,7 +10,7 @@ class TestPtxParser(unittest.TestCase):
 
         operations, lines = parse_ptx(text)
 
-        self.assertEqual(operations, [("load", 8, 8)])
+        self.assertEqual(operations, [("load", 8, 8, "%rd2")])
         self.assertEqual(lines, [1])
 
     def test_partial_overwrite_with_source_lines(self):
@@ -37,6 +37,28 @@ class TestPtxParser(unittest.TestCase):
         )
 
         self.assertEqual(check_ptx(text), [])
+
+    def test_copied_value_reports_store_line(self):
+        text = (
+            "discard.global.L2 [%rd1], 128;\n"
+            "ld.global.cg.u32 %r2, [%rd1];\n"
+            "st.global.cg.u32 [%rd1+4], %r2;\n"
+            "ld.global.cg.u32 %r3, [%rd1+4];\n"
+        )
+
+        self.assertEqual(check_ptx(text), [
+            {
+                "load_line": 2,
+                "affected_bytes": [0, 1, 2, 3],
+                "discard_lines": [1],
+            },
+            {
+                "load_line": 4,
+                "affected_bytes": [4, 5, 6, 7],
+                "discard_lines": [1],
+                "copied_by_store_lines": [3],
+            },
+        ])
 
     def test_unsupported_inputs_are_rejected(self):
         examples = [

@@ -86,7 +86,11 @@ def parse_ptx(text):
                     f"Line {line_number}: unsupported unaligned offset"
                 )
 
-            operation = (kind, offset, size)
+            if kind == "discard":
+                operation = (kind, offset, size)
+            else:
+                # Keep the register for taint tracking.
+                operation = (kind, offset, size, register)
             break
 
         if operation is None:
@@ -105,8 +109,10 @@ def check_ptx(text):
     operations, source_lines = parse_ptx(text)
     warnings = analyze(operations)
 
-    return [
-        {
+    results = []
+
+    for warning in warnings:
+        result = {
             "load_line": source_lines[warning["load_step"] - 1],
             "affected_bytes": warning["affected_bytes"],
             "discard_lines": [
@@ -114,8 +120,17 @@ def check_ptx(text):
                 for step in warning["discard_steps"]
             ],
         }
-        for warning in warnings
-    ]
+
+        # Present only for reads of a value copied from discarded bytes.
+        if "copied_by_store_steps" in warning:
+            result["copied_by_store_lines"] = [
+                source_lines[step - 1]
+                for step in warning["copied_by_store_steps"]
+            ]
+
+        results.append(result)
+
+    return results
 
 # Basic example.
 if __name__ == "__main__":

@@ -38,15 +38,22 @@ def validate_expectation(data):
 
     for warning in warnings:
         keys = {"load_line", "affected_bytes", "discard_lines"}
+        copied_keys = keys | {"copied_by_store_lines"}
 
-        if not isinstance(warning, dict) or set(warning) != keys:
+        if not isinstance(warning, dict) or set(warning) not in (
+            keys, copied_keys
+        ):
             raise ValueError("Invalid expected warning fields.")
 
         line = warning["load_line"]
         if type(line) is not int or line < 1:
             raise ValueError("load_line must be a positive integer.")
 
-        for key in ("affected_bytes", "discard_lines"):
+        for key in ("affected_bytes", "discard_lines",
+                    "copied_by_store_lines"):
+            if key not in warning:
+                continue
+
             values = warning[key]
             if (
                 not isinstance(values, list)
@@ -63,6 +70,14 @@ def validate_expectation(data):
 
         if any(d < 1 or d >= line for d in warning["discard_lines"]):
             raise ValueError("discard_lines must precede load_line.")
+
+        if any(
+            s < 1 or s >= line
+            for s in warning.get("copied_by_store_lines", [])
+        ):
+            raise ValueError(
+                "copied_by_store_lines must precede load_line."
+            )
 
 
 def compare_case(input_path, expectation_path):

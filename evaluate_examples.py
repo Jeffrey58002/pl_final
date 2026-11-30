@@ -36,6 +36,7 @@ CASES = [
         "code": 1,
         "warnings": [
             (4, [0, 1, 2, 3], [2]),
+            (6, [4, 5, 6, 7], [2], [5]),
         ],
     },
     {
@@ -62,15 +63,23 @@ def expected_output(case, relative_path):
         return "", case["error"] + "\n"
 
     lines = []
-    for load_line, affected_bytes, discard_lines in case["warnings"]:
+    for warning in case["warnings"]:
+        # A fourth field lists the store lines that copied the value.
+        load_line, affected_bytes, discard_lines = warning[:3]
+        message = (
+            "read of a value copied from discarded bytes"
+            if len(warning) == 4
+            else "read after discard without complete overwrite"
+        )
+
         lines.extend([
-            (
-                f"{relative_path}:{load_line}: warning: "
-                "read after discard without complete overwrite"
-            ),
+            f"{relative_path}:{load_line}: warning: {message}",
             f"  Affected byte offsets: {affected_bytes}",
             f"  Related discard lines: {discard_lines}",
         ])
+
+        if len(warning) == 4:
+            lines.append(f"  Copied by store lines: {warning[3]}")
 
     return "\n".join(lines) + "\n", ""
 
