@@ -1,3 +1,5 @@
+# FINAL_REPORT
+The report of this final project is located in /docs/FINAL_REPORT.md
 # PTX Discard Read Checker
 
 A small static checker for reads from memory that has been discarded
@@ -114,9 +116,6 @@ CLI diagnostics, and exit codes.
 
 Original repository:
 https://github.com/Jeffrey58002/gpu-discard-experiment
-
-Referenced source commit:
-bfbafe0e7c1a1f6691d77f9d027ae2f5ae1f5f60
 
 Selected original materials are preserved in
 `references/gpu-discard-experiment/`.
